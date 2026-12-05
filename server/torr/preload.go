@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -195,6 +196,10 @@ func (t *Torrent) Preload(index int, size int64) {
 				n, err := readerEnd.Read(tmp)
 				if err != nil {
 					if err != io.EOF {
+						if isTorrentClosed(err) {
+							log.TLogln("Preload: torrent closed by client")
+							return
+						}
 						log.TLogln("Err preload read:", err)
 						preloadErr = err
 					}
@@ -238,7 +243,11 @@ func (t *Torrent) Preload(index int, size int64) {
 		n, err := readerStart.Read(tmp)
 		if err != nil {
 			if err != io.EOF {
-				log.TLogln("Error preload:", err)
+				if isTorrentClosed(err) {
+					log.TLogln("Preload: torrent closed by client")
+				} else {
+					log.TLogln("Error preload:", err)
+				}
 			}
 			break
 		}
@@ -254,7 +263,7 @@ func (t *Torrent) Preload(index int, size int64) {
 	wg.Wait()
 
 	// Check if end range preload failed
-	if preloadErr != nil {
+	if preloadErr != nil && !isTorrentClosed(preloadErr) {
 		log.TLogln("End range preload failed:", preloadErr)
 	}
 
@@ -290,4 +299,9 @@ func (t *Torrent) findFileIndex(torrent *torrent.Torrent, index int) *torrent.Fi
 		}
 	}
 	return nil
+}
+
+// isTorrentClosed indicates that a read error was caused by the torrent being closed (dropped by the client or closed due to a timeout), rather than by data corruption.
+func isTorrentClosed(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "torrent closed")
 }
